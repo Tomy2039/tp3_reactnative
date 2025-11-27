@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { View, StyleSheet, KeyboardAvoidingView, Platform, Image, Alert } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, StyleSheet, KeyboardAvoidingView, Platform, Image, Alert, Modal, TouchableOpacity, Text } from 'react-native';
 import { TextInput, Button, Title } from 'react-native-paper';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
+import { Camera } from 'expo-camera';
 
 export default function LoginScreen({ onLogin }) {
   const [user, setUser] = useState('');
@@ -10,13 +11,25 @@ export default function LoginScreen({ onLogin }) {
   const [cuil, setCuil] = useState('');
   const [file, setFile] = useState(null);
 
-  // Seleccionar archivo
+  // Cámara
+  const [hasPermission, setHasPermission] = useState(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const cameraRef = useRef(null);
+
+  useEffect(() => {
+    (async () => {
+      const { status } = await Camera.requestCameraPermissionsAsync();
+      setHasPermission(status === 'granted');
+    })();
+  }, []);
+
+  // Seleccionar archivo desde galería
   const pickFile = async () => {
     try {
       const result = await DocumentPicker.getDocumentAsync({ type: 'image/*', copyToCacheDirectory: true });
       console.log(result);
 
-      if (!result.canceled && result.assets.length > 0) {
+      if (!result.canceled && result.assets && result.assets.length > 0) {
         setFile(result.assets[0]);
       } else {
         setFile(null);
@@ -27,9 +40,23 @@ export default function LoginScreen({ onLogin }) {
     }
   };
 
-  // Convertir HEIC a JPEG si es necesario
+  // Tomar foto desde cámara
+  const takePhoto = async () => {
+    if (cameraRef.current) {
+      const photo = await cameraRef.current.takePictureAsync({ quality: 1, base64: false });
+      setFile({
+        uri: photo.uri,
+        type: 'image/jpeg',
+        name: 'camera_photo.jpg',
+      });
+      setCameraOpen(false);
+    }
+  };
+
+  // Procesar imagen (HEIC → JPEG si es necesario)
   const processImage = async (file) => {
-    if (!file.uri) return null;
+    if (!file?.uri) return null;
+
     if (file.mimeType === 'image/heic') {
       const manipResult = await ImageManipulator.manipulateAsync(
         file.uri,
@@ -53,6 +80,7 @@ export default function LoginScreen({ onLogin }) {
   const isValidRegister = () => !!file?.uri && !!cuil;
   const isValidRecognize = () => !!file?.uri;
 
+  // Registro
   const handleRegister = async () => {
     if (!isValidRegister()) {
       Alert.alert("Error", "Debes ingresar CUIL y seleccionar un archivo");
@@ -66,7 +94,7 @@ export default function LoginScreen({ onLogin }) {
     formData.append("image", imageFile);
 
     try {
-      const response = await fetch("https://52ve8mm1q0ra.share.zrok.io/register", {
+      const response = await fetch("https://u5hvywfa7s4g.share.zrok.io/register", {
         method: "POST",
         body: formData,
       });
@@ -78,6 +106,7 @@ export default function LoginScreen({ onLogin }) {
     }
   };
 
+  // Reconocimiento
   const handleRecognize = async () => {
     if (!isValidRecognize()) {
       Alert.alert("Error", "Debes seleccionar un archivo");
@@ -90,7 +119,7 @@ export default function LoginScreen({ onLogin }) {
     formData.append("image", imageFile);
 
     try {
-      const response = await fetch("https://52ve8mm1q0ra.share.zrok.io/recognize", {
+      const response = await fetch("https://u5hvywfa7s4g.share.zrok.io/recognize", {
         method: "POST",
         body: formData,
       });
@@ -101,6 +130,10 @@ export default function LoginScreen({ onLogin }) {
       Alert.alert("Error", "No se pudo reconocer la imagen");
     }
   };
+
+  if (hasPermission === false) {
+    return <Text>No se tiene permiso para usar la cámara</Text>;
+  }
 
   return (
     <KeyboardAvoidingView
@@ -139,6 +172,10 @@ export default function LoginScreen({ onLogin }) {
         Seleccionar Imagen
       </Button>
 
+      <Button mode="outlined" onPress={() => setCameraOpen(true)} style={styles.button}>
+        Sacar Foto
+      </Button>
+
       {file && (
         <Image
           source={{ uri: file.uri }}
@@ -157,6 +194,20 @@ export default function LoginScreen({ onLogin }) {
       >
         Enviar a /recognize
       </Button>
+
+      {/* Modal de cámara */}
+      <Modal visible={cameraOpen} animationType="slide">
+        <Camera style={{ flex: 1 }} ref={cameraRef}>
+          <View style={{ flex: 1, backgroundColor: 'transparent', justifyContent: 'flex-end', marginBottom: 20 }}>
+            <Button mode="contained" onPress={takePhoto} style={{ margin: 20 }}>
+              Tomar Foto
+            </Button>
+            <Button mode="outlined" onPress={() => setCameraOpen(false)} style={{ margin: 20 }}>
+              Cancelar
+            </Button>
+          </View>
+        </Camera>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
